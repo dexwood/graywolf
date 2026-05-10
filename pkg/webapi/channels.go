@@ -81,7 +81,11 @@ func (s *Server) createChannel(w http.ResponseWriter, r *http.Request) {
 	handleCreate[dto.ChannelRequest](s, w, r, "create channel",
 		func(ctx context.Context, req dto.ChannelRequest) (configstore.Channel, error) {
 			m := req.ToModel()
-			return m, s.store.CreateChannel(ctx, &m)
+			if err := s.store.CreateChannel(ctx, &m); err != nil {
+				return configstore.Channel{}, err
+			}
+			s.notifyBridgeReload(ctx)
+			return m, nil
 		},
 		dto.ChannelFromModel)
 }

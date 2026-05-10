@@ -64,7 +64,11 @@ func (s *Server) createAudioDevice(w http.ResponseWriter, r *http.Request) {
 	handleCreate[dto.AudioDeviceRequest](s, w, r, "create audio device",
 		func(ctx context.Context, req dto.AudioDeviceRequest) (configstore.AudioDevice, error) {
 			m := req.ToModel()
-			return m, s.store.CreateAudioDevice(ctx, &m)
+			if err := s.store.CreateAudioDevice(ctx, &m); err != nil {
+				return configstore.AudioDevice{}, err
+			}
+			s.notifyBridgeReload(ctx)
+			return m, nil
 		},
 		dto.AudioDeviceFromModel)
 }
