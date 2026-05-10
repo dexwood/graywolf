@@ -72,20 +72,28 @@ export function formatWeatherRows(wx, isMetric) {
   if (wx.pressure_mb != null) {
     rows.push(['Pressure', `${wx.pressure_mb.toFixed(1)} mb`]);
   }
+  // The server ships rain in hundredths of an inch despite the
+  // field's "_in" suffix and "in inches" docstring -- aprs.Weather
+  // stores the raw 3-digit APRS101 value and the cache copies it
+  // through without converting (whereas Pressure is converted from
+  // tenths of mbar to mbar at the same boundary). Divide by 100 here
+  // so the popup shows real inches/mm instead of 100x-too-large junk.
   if (wx.rain_1h_in != null) {
+    const inches = wx.rain_1h_in / 100;
     rows.push([
       'Rain 1h',
       isMetric
-        ? `${(wx.rain_1h_in * MM_PER_IN).toFixed(1)} mm`
-        : `${wx.rain_1h_in.toFixed(2)}″`,
+        ? `${(inches * MM_PER_IN).toFixed(1)} mm`
+        : `${inches.toFixed(2)}″`,
     ]);
   }
   if (wx.rain_24h_in != null) {
+    const inches = wx.rain_24h_in / 100;
     rows.push([
       'Rain 24h',
       isMetric
-        ? `${(wx.rain_24h_in * MM_PER_IN).toFixed(1)} mm`
-        : `${wx.rain_24h_in.toFixed(2)}″`,
+        ? `${(inches * MM_PER_IN).toFixed(1)} mm`
+        : `${inches.toFixed(2)}″`,
     ]);
   }
   if (wx.snow_24h_in != null) {
