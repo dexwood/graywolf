@@ -12,12 +12,14 @@ import (
 )
 
 // TestResolveTxChannel exercises the fallback truth table in
-// (*App).resolveTxChannel: configured-with-modem returns configured;
-// configured-without-modem falls back to the lowest modem-backed
-// channel; configured-not-present falls back the same way; no
-// modem-backed channel returns the lowest channel ID overall and logs
-// the dedicated "tx will fail at submit" warning; an empty channel
-// list returns the configured value unchanged.
+// (*App).resolveTxChannel: configured=0 ("None" sentinel for an
+// rx-only iGate / pure IS-only station) returns 0 verbatim;
+// configured-with-modem returns configured; configured-without-modem
+// falls back to the lowest modem-backed channel; configured points at
+// an absent (orphaned) row falls back the same way; no modem-backed
+// channel returns the lowest channel ID overall and logs the dedicated
+// "tx will fail at submit" warning; an empty channel list returns the
+// configured value unchanged.
 func TestResolveTxChannel(t *testing.T) {
 	ctx := context.Background()
 
@@ -66,8 +68,8 @@ func TestResolveTxChannel(t *testing.T) {
 	cases := []struct {
 		name             string
 		specs            []channelSpec
-		configuredIdx    int // index into ids; -1 → configured=0
-		wantIdx          int // -1 → expect configured value verbatim (empty-list case)
+		configuredIdx    int    // index into ids; -1 → configured=0 (None); -2 → configured=999 (orphan)
+		wantIdx          int    // -1 → expect configured value verbatim (empty-list / None cases)
 		wantWarnContains string
 	}{
 		{
@@ -84,11 +86,18 @@ func TestResolveTxChannel(t *testing.T) {
 			wantWarnContains: "no modem backend",
 		},
 		{
-			name:             "configured channel id absent falls back to lowest with modem",
+			name:             "configured=0 None sentinel returns 0 verbatim",
 			specs:            []channelSpec{{"a", true}, {"b", true}},
-			configuredIdx:    -1, // configured=0; resolver does not match any row
-			wantIdx:          0,
+			configuredIdx:    -1, // configured=0 — explicit "no TX channel"
+			wantIdx:          -1, // want configured (0) verbatim
 			wantWarnContains: "",
+		},
+		{
+			name:             "configured channel id orphaned falls back to lowest with modem",
+			specs:            []channelSpec{{"a", true}, {"b", true}},
+			configuredIdx:    -2, // configured=999 — non-zero but no row matches
+			wantIdx:          0,
+			wantWarnContains: "no modem backend",
 		},
 		{
 			name:             "no channel has modem returns lowest id and warns",
@@ -110,8 +119,14 @@ func TestResolveTxChannel(t *testing.T) {
 			s, ids := mkStore(t, tc.specs)
 
 			var configured uint32
-			if tc.configuredIdx >= 0 {
+			switch {
+			case tc.configuredIdx >= 0:
 				configured = ids[tc.configuredIdx]
+			case tc.configuredIdx == -2:
+				// Orphan FK: a non-zero id that doesn't match any
+				// seeded row. 999 is well above the autoincrement
+				// the test fixtures hand out.
+				configured = 999
 			}
 
 			var logBuf bytes.Buffer

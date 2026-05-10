@@ -776,6 +776,13 @@ type rfAvailabilityAdapter struct {
 // to skip RF entirely when neither the modem nor any KISS-TNC backend
 // could possibly carry the frame, so the IS fallback fires immediately.
 func (r rfAvailabilityAdapter) IsRunningForChannel(ch uint32) bool {
+	// Channel 0 is the "no TX channel" sentinel (rx-only iGate, pure
+	// IS-only station). RF can never carry a frame for it; reporting
+	// "available" would defeat the Messages sender's IS-fallback,
+	// which only triggers when rfAvailable is false at decision time.
+	if ch == 0 {
+		return false
+	}
 	if r.bridge != nil && r.bridge.IsRunning() {
 		return true
 	}
@@ -1740,6 +1747,17 @@ func (a *App) buildTxBackendSnapshot() *txbackend.Snapshot {
 // reloadIgate / Service.ReloadConfig on iGate-config saves so a
 // runtime channel renumbering propagates without a service restart.
 func (a *App) resolveTxChannel(ctx context.Context, configured uint32) uint32 {
+	// Configured == 0 is the explicit "None" sentinel: the operator
+	// chose no TX channel via the iGate page (rx-only iGate or pure
+	// IS-only station). Don't substitute a channel they didn't ask
+	// for — the Messages sender's IS-fallback path needs to see "no
+	// TX channel" to skip RF. Substituting a non-TX-capable channel
+	// here causes the sender to submit to a modem that has no output
+	// device; the submit silently queues and never actually
+	// transmits, defeating is_fallback.
+	if configured == 0 {
+		return 0
+	}
 	chs, err := a.store.ListChannels(ctx)
 	if err != nil || len(chs) == 0 {
 		return configured
@@ -1762,7 +1780,7 @@ func (a *App) resolveTxChannel(ctx context.Context, configured uint32) uint32 {
 			"configured", configured, "using", fallback)
 		return fallback
 	}
-	if configured != 0 && configured != firstWithModem {
+	if configured != firstWithModem {
 		a.logger.Warn("tx channel fallback: configured channel has no modem backend",
 			"configured", configured, "using", firstWithModem)
 	}

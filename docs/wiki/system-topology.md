@@ -161,9 +161,12 @@ Common steps:
    "None" from the TX Channel listbox.
 4. (Optional) On the Preferences page, set the Messages send path to
    `is_only` to skip the RF-first attempt. The default `is_fallback`
-   already degrades to APRS-IS when no modem is running, but the
-   explicit setting silences the "RF unavailable" log line on every
-   send.
+   also works correctly for the rx-only case: `resolveTxChannel(0)`
+   short-circuits to 0 and `IsRunningForChannel(0)` reports `false`
+   (both in [`pkg/app/wiring.go`](../../pkg/app/wiring.go)), so the
+   sender sees `rfAvailable=false` at decision time and skips
+   straight to APRS-IS. Setting `is_only` explicitly silences the
+   "RF unavailable" log line on every send.
 5. (Optional) To appear on aprs.fi at your station's location, create a
    beacon on the Beacons page with **Channel = None**. The scheduler at
    [`pkg/beacon/scheduler.go`](../../pkg/beacon/scheduler.go) treats
