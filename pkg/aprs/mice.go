@@ -150,7 +150,18 @@ func parseMicE(pkt *DecodedAPRSPacket, info []byte, frame *ax25.Frame) error {
 			return true
 		}
 		if !tryAlt(0) {
-			_ = tryAlt(1)
+			if !tryAlt(1) {
+				// Some radios (e.g. certain Yaesu FTM-400 and Kenwood
+				// firmware variants) place the "XXX}" altitude block at
+				// the END of the comment instead of right after the
+				// symbol/manufacturer bytes. APRS101 allows it; without
+				// this fallback the bytes leak into the comment field
+				// (e.g. `146.520 7.66V"6=}` — where `"6=}` is altitude).
+				// Try the trailing 4 bytes as a last resort.
+				if len(rest) >= 4 {
+					_ = tryAlt(len(rest) - 4)
+				}
+			}
 		}
 		mic.Manufacturer, mic.Status = decodeMicEManufacturer(rest)
 	}
