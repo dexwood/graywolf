@@ -164,6 +164,16 @@ Common steps:
    already degrades to APRS-IS when no modem is running, but the
    explicit setting silences the "RF unavailable" log line on every
    send.
+5. (Optional) To appear on aprs.fi at your station's location, create a
+   beacon on the Beacons page with **Channel = None**. The scheduler at
+   [`pkg/beacon/scheduler.go`](../../pkg/beacon/scheduler.go) treats
+   `Channel == 0` as the IS-only sentinel: it skips the RF submit and
+   sends the formatted TNC2 line directly to APRS-IS via
+   `Igate.SendLine`. The form auto-locks `send_to_aprs_is` on for
+   IS-only beacons; the DTO at
+   [`pkg/webapi/dto/beacon.go`](../../pkg/webapi/dto/beacon.go) rejects
+   `enabled=true && channel=0 && !send_to_aprs_is` to prevent silently-
+   no-op beacons.
 
 The APRS-IS passcode is auto-derived from the callsign by
 [`pkg/callsign/passcode.go`](../../pkg/callsign/passcode.go); operators

@@ -169,7 +169,7 @@ func TestSendNow_SuccessReturnsNil(t *testing.T) {
 	s.SetBeacons([]Config{{
 		ID:      5,
 		Type:    TypePosition,
-		Channel: 0,
+		Channel: 1, // Channel 0 is the IS-only sentinel; use 1 for the RF happy-path.
 		Source:  mustAddr(t, "N0CALL-9"),
 		Dest:    mustAddr(t, "APGRWO"),
 		Slot:    -1,

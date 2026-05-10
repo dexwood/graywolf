@@ -363,9 +363,16 @@ func (s *Scheduler) sendBeacon(ctx context.Context, b Config) {
 // (preserving existing scheduled-path behavior); additionally it
 // returns a *SendNowError on failure so SendNow can surface the
 // reason to the operator. nil on success.
+//
+// Channel == 0 is the "IS-only" sentinel: skip the RF submit and send
+// the beacon line directly to APRS-IS via isSink. Used by stations with
+// no transmitter (rx-only iGate, pure IS-only) so they can place
+// themselves on aprs.fi without TX hardware. Caller-side validation in
+// dto.BeaconRequest ensures Channel == 0 implies SendToAPRSIS == true.
 func (s *Scheduler) sendBeaconWith(ctx context.Context, b Config, skipDedup bool) error {
 	name := beaconName(b)
-	if s.channelModes != nil {
+	isOnly := b.Channel == 0
+	if !isOnly && s.channelModes != nil {
 		mode, _ := s.channelModes.ModeForChannel(ctx, b.Channel)
 		if mode == configstore.ChannelModePacket {
 			s.logger.Debug("beacon skipped: channel mode is packet",
@@ -388,46 +395,71 @@ func (s *Scheduler) sendBeaconWith(ctx context.Context, b Config, skipDedup bool
 		s.logger.Warn("beacon build", "id", b.ID, "type", b.Type, "err", err)
 		return &SendNowError{Kind: SendNowErrorBuild, Err: err}
 	}
-	frame, err := ax25.NewUIFrame(b.Source, b.Dest, b.Path, []byte(info))
-	if err != nil {
-		// AX.25 encode failure (almost always a malformed callsign).
-		// Warn-level because the operator needs to fix the config;
-		// also counted so the dashboard can show "beacon X has been
-		// failing to encode for the last hour".
-		s.logger.Warn("beacon encode", "id", b.ID, "name", name, "err", err)
-		if eo, ok := s.observer.(ErrorObserver); ok && eo != nil {
-			eo.OnEncodeError(name)
+
+	if !isOnly {
+		frame, err := ax25.NewUIFrame(b.Source, b.Dest, b.Path, []byte(info))
+		if err != nil {
+			// AX.25 encode failure (almost always a malformed callsign).
+			// Warn-level because the operator needs to fix the config;
+			// also counted so the dashboard can show "beacon X has been
+			// failing to encode for the last hour".
+			s.logger.Warn("beacon encode", "id", b.ID, "name", name, "err", err)
+			if eo, ok := s.observer.(ErrorObserver); ok && eo != nil {
+				eo.OnEncodeError(name)
+			}
+			return &SendNowError{Kind: SendNowErrorEncode, Err: err}
 		}
-		return &SendNowError{Kind: SendNowErrorEncode, Err: err}
-	}
-	src := txgovernor.SubmitSource{
-		Kind:      "beacon",
-		Detail:    fmt.Sprintf("%s/%d", b.Type, b.ID),
-		Priority:  ax25.PriorityBeacon,
-		SkipDedup: skipDedup,
-	}
-	if err := s.sink.Submit(ctx, b.Channel, frame, src); err != nil {
-		reason := classifySubmitError(err)
-		s.logger.Warn("beacon submit", "id", b.ID, "name", name, "reason", reason, "err", err)
-		if eo, ok := s.observer.(ErrorObserver); ok && eo != nil {
-			eo.OnSubmitError(name, reason)
+		src := txgovernor.SubmitSource{
+			Kind:      "beacon",
+			Detail:    fmt.Sprintf("%s/%d", b.Type, b.ID),
+			Priority:  ax25.PriorityBeacon,
+			SkipDedup: skipDedup,
 		}
-		return &SendNowError{Kind: SendNowErrorSubmit, Err: err}
-	}
-	s.logger.Info("beacon sent", "id", b.ID, "type", b.Type, "channel", b.Channel, "info", info)
-	if s.observer != nil {
-		s.observer.OnBeaconSent(b.Type)
+		if err := s.sink.Submit(ctx, b.Channel, frame, src); err != nil {
+			reason := classifySubmitError(err)
+			s.logger.Warn("beacon submit", "id", b.ID, "name", name, "reason", reason, "err", err)
+			if eo, ok := s.observer.(ErrorObserver); ok && eo != nil {
+				eo.OnSubmitError(name, reason)
+			}
+			return &SendNowError{Kind: SendNowErrorSubmit, Err: err}
+		}
+		s.logger.Info("beacon sent", "id", b.ID, "type", b.Type, "channel", b.Channel, "info", info)
+		if s.observer != nil {
+			s.observer.OnBeaconSent(b.Type)
+		}
 	}
 
-	// Optionally duplicate the beacon to APRS-IS. APRS-IS leg failures
-	// do not cause SendNow to report failure: the RF leg already
-	// succeeded, and an offline IS path is normal.
-	if b.SendToAPRSIS && s.isSink != nil {
+	// Send to APRS-IS if requested (or required, for IS-only beacons).
+	// For the duplicate-to-IS case after a successful RF send, IS leg
+	// failures are not surfaced to SendNow: the RF leg already succeeded
+	// and an offline IS path is normal. For the IS-only case, IS errors
+	// are surfaced via SendNowErrorSubmit so the operator sees a 503
+	// instead of a silent success.
+	if b.SendToAPRSIS || isOnly {
+		if s.isSink == nil {
+			if isOnly {
+				s.logger.Warn("beacon is-only but no aprs-is sink (igate disabled?)",
+					"id", b.ID, "name", name)
+				return &SendNowError{
+					Kind: SendNowErrorSubmit,
+					Err:  fmt.Errorf("aprs-is sink unavailable (igate disabled?)"),
+				}
+			}
+			return nil
+		}
 		line := formatTNC2(b.Source, b.Dest, b.Path, info)
 		if err := s.isSink.SendLine(line); err != nil {
 			s.logger.Warn("beacon aprs-is send", "id", b.ID, "name", name, "err", err)
-		} else {
-			s.logger.Info("beacon sent to aprs-is", "id", b.ID, "line", line)
+			if isOnly {
+				return &SendNowError{Kind: SendNowErrorSubmit, Err: err}
+			}
+			return nil
+		}
+		s.logger.Info("beacon sent to aprs-is", "id", b.ID, "line", line)
+		if isOnly && s.observer != nil {
+			// Mirror the RF-success observer call so dashboards count
+			// IS-only beacons too.
+			s.observer.OnBeaconSent(b.Type)
 		}
 	}
 	return nil

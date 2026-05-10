@@ -118,6 +118,15 @@
     const n = parseInt(form.channel, 10);
     return lookupChannel(n);
   });
+  // IS-only beacons use channel=0 (None). Force send_to_aprs_is on
+  // when None is selected — that's what makes the IS path actually
+  // execute in pkg/beacon/scheduler.go's sendBeaconWith.
+  let isOnlyBeacon = $derived(parseInt(form.channel, 10) === 0);
+  $effect(() => {
+    if (isOnlyBeacon && !form.send_to_aprs_is) {
+      form.send_to_aprs_is = true;
+    }
+  });
   let txBlock = $derived.by(() => {
     const c = selectedChannelObj;
     if (!c) return null;
@@ -289,8 +298,16 @@
     }
     callsignError = '';
     const channelId = parseInt(form.channel);
-    if (!Number.isFinite(channelId) || channelId <= 0) {
+    // channelId 0 (None) is the IS-only sentinel; require
+    // send_to_aprs_is so the scheduler actually transmits something.
+    // The backend DTO mirrors this validation; checking client-side
+    // avoids a roundtrip.
+    if (!Number.isFinite(channelId) || channelId < 0) {
       toasts.error('Channel required');
+      return;
+    }
+    if (channelId === 0 && !form.send_to_aprs_is) {
+      toasts.error('Channel "None" requires sending to APRS-IS');
       return;
     }
     const useGps = form.pos_source === 'gps';
@@ -573,13 +590,14 @@
         <Toggle bind:checked={form.enabled} label="Enabled" />
       </div>
       <FormField label="Channel" id="bcn-channel"
-        hint="Radio channel this beacon transmits on. Defined on the Channels page.">
+        hint="Radio channel this beacon transmits on. Pick None for an APRS-IS-only beacon (no RF) — useful for rx-only iGates that want to appear on aprs.fi.">
         <ChannelListbox
           id="bcn-channel"
           bind:value={form.channel}
           valueType="string"
           channels={channels}
           capabilityFilter={txPredicate}
+          allowNone
         />
       </FormField>
       <FormField label="Callsign" id="bcn-call" error={callsignError}>
@@ -664,7 +682,11 @@
       <FormField label="Interval (seconds)" id="bcn-interval">
         <Input id="bcn-interval" bind:value={form.interval} type="number" placeholder="600" />
       </FormField>
-      <Toggle bind:checked={form.send_to_aprs_is} label="Also send to APRS-IS" />
+      <Toggle
+        bind:checked={form.send_to_aprs_is}
+        disabled={isOnlyBeacon}
+        label={isOnlyBeacon ? 'Send to APRS-IS (required for IS-only beacon)' : 'Also send to APRS-IS'}
+      />
     </div>
   </div>
   {#if txBlock}

@@ -115,7 +115,7 @@ func TestBeaconDelete_ThenGet404(t *testing.T) {
 	srv.RegisterRoutes(mux)
 
 	// Create one.
-	body := `{"type":"position","callsign":"N0CAL","latitude":1,"longitude":2,"interval":1800,"enabled":true}`
+	body := `{"type":"position","channel":1,"callsign":"N0CAL","latitude":1,"longitude":2,"interval":1800,"enabled":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/beacons", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -252,7 +252,7 @@ func TestBeaconList_ReturnsCreated(t *testing.T) {
 	mux := http.NewServeMux()
 	srv.RegisterRoutes(mux)
 
-	body := `{"type":"position","callsign":"N0CAL","latitude":1,"longitude":2,"interval":1800,"enabled":true}`
+	body := `{"type":"position","channel":1,"callsign":"N0CAL","latitude":1,"longitude":2,"interval":1800,"enabled":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/beacons", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)

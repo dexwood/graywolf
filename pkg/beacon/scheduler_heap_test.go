@@ -142,7 +142,7 @@ func mkPosBeacon(t *testing.T, id uint32, every time.Duration, comment string) C
 	return Config{
 		ID:          id,
 		Type:        TypePosition,
-		Channel:     0,
+		Channel:     1,
 		Source:      mustAddr(t, "N0CALL-9"),
 		Dest:        mustAddr(t, "APGRWO"),
 		Path:        []ax25.Address{mustAddr(t, "WIDE1-1")},

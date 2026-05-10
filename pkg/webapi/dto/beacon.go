@@ -68,12 +68,23 @@ type BeaconRequest struct {
 // coordinates. The Callsign override field is no longer validated here
 // — empty / nil mean "inherit from StationConfig", which is now the
 // canonical source of truth.
+//
+// Channel == 0 is the IS-only sentinel: the scheduler skips the RF
+// submit and goes straight to APRS-IS. Reject when SendToAPRSIS is
+// also false — that combination would silently never transmit. Skip
+// this check when Enabled=false: a disabled row with broken config is
+// harmless until re-enabled, and trapping operators in a modal while
+// they're turning a beacon off is the wrong UX (matches the iGate's
+// txBlockAllowsSave pattern).
 func (r BeaconRequest) Validate() error {
 	switch r.Type {
 	case "position", "igate":
 		if !r.UseGps && r.Latitude == 0 && r.Longitude == 0 {
 			return fmt.Errorf("latitude/longitude required when use_gps is false")
 		}
+	}
+	if r.Enabled && r.Channel == 0 && !r.SendToAPRSIS {
+		return fmt.Errorf("channel: 0 (none) requires send_to_aprs_is=true; pick a channel for RF or enable APRS-IS for an internet-only beacon")
 	}
 	return nil
 }

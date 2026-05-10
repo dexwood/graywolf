@@ -80,7 +80,7 @@ func TestScheduler_PositionBeacon(t *testing.T) {
 	s.SetBeacons([]Config{{
 		ID:          1,
 		Type:        TypePosition,
-		Channel:     0,
+		Channel:     1,
 		Source:      mustAddr(t, "N0CALL-9"),
 		Dest:        mustAddr(t, "APGRWO"),
 		Path:        []ax25.Address{mustAddr(t, "WIDE1-1")},
@@ -145,7 +145,7 @@ func TestScheduler_TrackerFromGPS(t *testing.T) {
 	s.SetBeacons([]Config{{
 		ID:      2,
 		Type:    TypeTracker,
-		Channel: 0,
+		Channel: 1,
 		Source:  mustAddr(t, "N0CALL-7"),
 		Dest:    mustAddr(t, "APGRWO"),
 		Delay:   10 * time.Millisecond,
@@ -182,7 +182,7 @@ func TestScheduler_PositionUseGps(t *testing.T) {
 		return Config{
 			ID:          7,
 			Type:        TypePosition,
-			Channel:     0,
+			Channel:     1,
 			Source:      mustAddr(t, "N0CALL-9"),
 			Dest:        mustAddr(t, "APGRWO"),
 			Path:        []ax25.Address{mustAddr(t, "WIDE1-1")},
@@ -316,6 +316,7 @@ func TestScheduler_ObjectBeacon(t *testing.T) {
 	s.SetBeacons([]Config{{
 		ID:         3,
 		Type:       TypeObject,
+		Channel:    1,
 		ObjectName: "TESTOBJ",
 		Source:     mustAddr(t, "N0CALL"),
 		Dest:       mustAddr(t, "APGRWO"),
@@ -359,7 +360,7 @@ func TestScheduler_Reload(t *testing.T) {
 		return Config{
 			ID:      1,
 			Type:    TypePosition,
-			Channel: 0,
+			Channel: 1,
 			Source:  mustAddr(t, "N0CALL-9"),
 			Dest:    mustAddr(t, "APGRWO"),
 			Delay:   5 * time.Millisecond,
@@ -444,7 +445,7 @@ func TestScheduler_SendNow(t *testing.T) {
 		{
 			ID:      42,
 			Type:    TypePosition,
-			Channel: 0,
+			Channel: 1,
 			Source:  mustAddr(t, "N0CALL-9"),
 			Dest:    mustAddr(t, "APGRWO"),
 			Slot:    -1,
