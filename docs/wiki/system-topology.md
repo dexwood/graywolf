@@ -129,17 +129,37 @@ PMTiles infra (manifest gen, R2 sync, origin Worker) lives in `~/dev/graywolf-ma
 not here. Integration spec: `~/dev/graywolf-maps/.context/graywolf-client-integration.md`.
 See [invariant 7](invariants.md).
 
-### IS-only station
+### IS-only and rx-only iGate stations
 
-A graywolf station can send and receive APRS Messages over APRS-IS
-without any RF channel configured. The minimum setup:
+A graywolf station can run in two reduced-RF configurations:
+
+| Mode | RF Channel | TX Channel | Use case |
+|---|---|---|---|
+| Pure IS-only | None / `0` | None / `0` | No radio at all; messages flow only over APRS-IS. |
+| rx-only iGate | a real RX-capable channel | None / `0` | Receive RF locally, gate up to APRS-IS, but never transmit. |
+| Bidirectional | a real channel | a real TX-capable channel | Full iGate (the original Phase-2 default). |
+
+The iGate page exposes both `rf_channel` and `tx_channel` listboxes,
+each with a "None" entry that emits id `0`. The backend short-circuits
+both `dto.ValidateChannelRef` and `requireTxCapableChannel` on a `0`
+value ([`pkg/webapi/dto/channel_refs.go`](../../pkg/webapi/dto/channel_refs.go),
+[`pkg/webapi/beacons.go`](../../pkg/webapi/beacons.go) `requireTxCapableChannel:238-241`),
+so the rx-only matrix entry validates cleanly with `enabled=true`.
+The TX-capability callout in [`web/src/routes/Igate.svelte`](../../web/src/routes/Igate.svelte)
+suppresses itself when `tx_channel=0` because `lookupChannel(0)` returns
+undefined.
+
+Common steps:
 
 1. Set the station callsign on the Callsign page.
-2. Enable the iGate on the iGate page (TX channel = none / `0`, RF
-   channel = none / `0` — the form defaults to those when no channels
-   exist, and [`pkg/webapi/dto/channel_refs.go`](../../pkg/webapi/dto/channel_refs.go)
-   short-circuits validation on `0`).
-3. (Optional) On the Preferences page, set the Messages send path to
+2. (rx-only only) Create an RX-only channel on the Channels page —
+   input audio device set, output device unset. The TX-capability check
+   in [`pkg/webapi/channels.go:275-301`](../../pkg/webapi/channels.go)
+   classifies it as `Capable=false, Reason="no output device configured"`,
+   which is the desired state.
+3. On the iGate page, pick the channel from the RF Channel listbox and
+   "None" from the TX Channel listbox.
+4. (Optional) On the Preferences page, set the Messages send path to
    `is_only` to skip the RF-first attempt. The default `is_fallback`
    already degrades to APRS-IS when no modem is running, but the
    explicit setting silences the "RF unavailable" log line on every

@@ -268,11 +268,14 @@
           server: data.server,
           port: String(data.port),
           server_filter: data.server_filter ?? '',
-          tx_channel: data.tx_channel || defaultCh,
+          // Use ?? not || so an explicitly-saved tx_channel=0
+          // (rx-only iGate) survives reload — `||` would clobber 0
+          // back to defaultCh.
+          tx_channel: data.tx_channel ?? defaultCh,
           simulation_mode: data.simulation_mode ?? false,
           gate_rf_to_is: data.gate_rf_to_is ?? true,
           gate_is_to_rf: data.gate_is_to_rf ?? false,
-          rf_channel: data.rf_channel,
+          rf_channel: data.rf_channel ?? 0,
           max_msg_hops: data.max_msg_hops,
           software_name: data.software_name,
           software_version: data.software_version,
@@ -325,7 +328,7 @@
         simulation_mode: form.simulation_mode,
         gate_rf_to_is: form.gate_rf_to_is,
         gate_is_to_rf: form.gate_is_to_rf,
-        rf_channel: form.rf_channel,
+        rf_channel: parseInt(form.rf_channel),
         max_msg_hops: form.max_msg_hops,
         software_name: form.software_name,
         software_version: form.software_version,
@@ -533,7 +536,19 @@
         <FormField label="Port" id="ig-port">
           <Input id="ig-port" bind:value={form.port} type="number" placeholder="14580" />
         </FormField>
-        <FormField label="TX Channel" id="ig-txch" hint="Radio channel used to transmit IS→RF gated packets and outbound APRS messages.">
+        <FormField label="RF Channel" id="ig-rfch" hint="Radio channel iGate watches for RF→IS gating (uploading local RF traffic to APRS-IS). Set to None for an APRS-IS-only station with no radio receiver.">
+          {#snippet children(describedBy)}
+            <ChannelListbox
+              id="ig-rfch"
+              bind:value={form.rf_channel}
+              valueType="number"
+              channels={channels}
+              ariaLabelledBy={describedBy}
+              allowNone
+            />
+          {/snippet}
+        </FormField>
+        <FormField label="TX Channel" id="ig-txch" hint="Radio channel used to transmit IS→RF gated packets and outbound APRS messages. Set to None for an rx-only iGate (RX from RF, send out only over APRS-IS).">
           {#snippet children(describedBy)}
             <ChannelListbox
               id="ig-txch"
@@ -542,6 +557,7 @@
               channels={channels}
               ariaLabelledBy={describedBy}
               capabilityFilter={txPredicate}
+              allowNone
             />
           {/snippet}
         </FormField>

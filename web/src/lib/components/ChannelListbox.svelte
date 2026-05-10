@@ -32,6 +32,13 @@
   //     needs to see their previous choice and why it's invalid — but
   //     can't be selected, are skipped in keyboard nav, and are
   //     excluded from typeahead. Default: always-ok.
+  //   - allowNone: when true, prepend a synthetic "None" entry that
+  //     emits id 0. Used by iGate's TX/RF channel pickers so an
+  //     operator can express an rx-only iGate (rf_channel set,
+  //     tx_channel=0) — the backend already accepts 0; this surfaces
+  //     it in the UI. Capability filters do not apply to the None row.
+  //   - noneLabel: visible label for the synthetic None entry.
+  //     Default: "None".
   //
   // The listbox is controlled: parent owns `value`, we call bindable.
 
@@ -49,7 +56,19 @@
     placeholder = 'Select a channel',
     onChange = undefined,
     capabilityFilter = () => ({ ok: true, reason: '' }),
+    allowNone = false,
+    noneLabel = 'None',
   } = $props();
+
+  const NONE_ID = 0;
+  function isNoneRow(c) {
+    return !!c && c._none === true;
+  }
+  let displayItems = $derived(
+    allowNone
+      ? [{ id: NONE_ID, name: noneLabel, _none: true }, ...channels]
+      : channels,
+  );
 
   // Coerce value for comparison. Native handling: accept both string
   // and number, match on numeric equality.
@@ -73,7 +92,8 @@
   // (render, nav, typeahead, commit, aria) reads the same verdict —
   // no drift, no re-evaluating in each code path.
   let capability = $derived(
-    channels.map((c) => {
+    displayItems.map((c) => {
+      if (isNoneRow(c)) return { ok: true, reason: '' };
       const v = capabilityFilter(c) || { ok: true, reason: '' };
       return { ok: !!v.ok, reason: v.reason || '' };
     }),
@@ -88,9 +108,9 @@
   // unchanged if every option ahead is disabled (so the caret doesn't
   // wrap past the ends and doesn't jump into a dead cell).
   function stepIdx(fromIdx, dir) {
-    if (channels.length === 0) return fromIdx;
+    if (displayItems.length === 0) return fromIdx;
     let i = fromIdx + dir;
-    while (i >= 0 && i < channels.length) {
+    while (i >= 0 && i < displayItems.length) {
       if (isEnabled(i)) return i;
       i += dir;
     }
@@ -100,13 +120,13 @@
   // First / last enabled index for Home / End. Falls back to the
   // current activeIdx if every option is disabled.
   function firstEnabledIdx() {
-    for (let i = 0; i < channels.length; i += 1) {
+    for (let i = 0; i < displayItems.length; i += 1) {
       if (isEnabled(i)) return i;
     }
     return activeIdx;
   }
   function lastEnabledIdx() {
-    for (let i = channels.length - 1; i >= 0; i -= 1) {
+    for (let i = displayItems.length - 1; i >= 0; i -= 1) {
       if (isEnabled(i)) return i;
     }
     return activeIdx;
@@ -124,7 +144,7 @@
     // Find first enabled option whose name starts with the buffer.
     // Disabled options are excluded: typeahead should land the user
     // on something they can actually commit.
-    const idx = channels.findIndex(
+    const idx = displayItems.findIndex(
       (c, i) => isEnabled(i) && (c.name || '').toLowerCase().startsWith(typeBuf),
     );
     if (idx !== -1) {
@@ -136,10 +156,10 @@
   let currentIdx = $derived.by(() => {
     const n = asNumber(value);
     if (n == null) return -1;
-    return channels.findIndex((c) => c.id === n);
+    return displayItems.findIndex((c) => c.id === n);
   });
   let selectedChannel = $derived(
-    currentIdx >= 0 ? channels[currentIdx] : null,
+    currentIdx >= 0 ? displayItems[currentIdx] : null,
   );
 
   function openList() {
@@ -152,7 +172,7 @@
       activeIdx = currentIdx;
     } else {
       const f = firstEnabledIdx();
-      activeIdx = f >= 0 ? f : (channels.length > 0 ? 0 : -1);
+      activeIdx = f >= 0 ? f : (displayItems.length > 0 ? 0 : -1);
     }
     // Scroll into view after the popup mounts.
     queueMicrotask(scrollActiveIntoView);
@@ -165,7 +185,7 @@
   }
 
   function commit(idx) {
-    const c = channels[idx];
+    const c = displayItems[idx];
     if (!c) return;
     // Disabled options cannot be committed. No state change, no
     // onchange fire — just bail. The trigger stays open so the user
@@ -275,6 +295,7 @@
   // VHF, no output device configured, unavailable" via
   // aria-activedescendant during keyboard nav.
   function optionAriaLabel(c, idx) {
+    if (isNoneRow(c)) return c.name;
     const base = rowAriaLabel(c);
     const cap = capability[idx];
     if (cap && !cap.ok) {
@@ -303,7 +324,9 @@
     onclick={() => (open ? closeList() : openList())}
     onkeydown={onTriggerKey}
   >
-    {#if selectedChannel}
+    {#if selectedChannel && isNoneRow(selectedChannel)}
+      <span class="none-text">{selectedChannel.name}</span>
+    {:else if selectedChannel}
       <ChannelOption channel={selectedChannel} variant="trigger-compact" />
     {:else}
       <span class="placeholder">{placeholder}</span>
@@ -320,12 +343,12 @@
       tabindex="-1"
       onkeydown={onListKey}
     >
-      {#if channels.length === 0}
+      {#if displayItems.length === 0}
         <li class="empty" role="option" aria-selected="false" aria-disabled="true">
           No channels configured
         </li>
       {:else}
-        {#each channels as c, idx (c.id)}
+        {#each displayItems as c, idx (isNoneRow(c) ? '__none__' : c.id)}
           <!-- Keyboard handling for options is centralised on the
                <ul role="listbox"> above via onListKey — Enter commits
                the active option. The svelte-a11y lint doesn't see
@@ -339,6 +362,7 @@
             class:active={activeIdx === idx}
             class:selected={currentIdx === idx}
             class:unavailable={!capability[idx]?.ok}
+            class:none-row={isNoneRow(c)}
             role="option"
             aria-selected={currentIdx === idx}
             aria-disabled={!capability[idx]?.ok ? 'true' : undefined}
@@ -351,11 +375,15 @@
             }}
             onclick={() => commit(idx)}
           >
-            <ChannelOption
-              channel={c}
-              unavailable={!capability[idx]?.ok}
-              unavailableReason={capability[idx]?.reason ?? ''}
-            />
+            {#if isNoneRow(c)}
+              <span class="none-row-label">{c.name}</span>
+            {:else}
+              <ChannelOption
+                channel={c}
+                unavailable={!capability[idx]?.ok}
+                unavailableReason={capability[idx]?.reason ?? ''}
+              />
+            {/if}
           </li>
         {/each}
       {/if}
@@ -394,6 +422,16 @@
   }
   .placeholder {
     color: var(--text-muted);
+  }
+  .none-text {
+    color: var(--text-muted);
+    font-style: italic;
+  }
+  .none-row-label {
+    display: block;
+    font-style: italic;
+    color: var(--text-muted);
+    padding: 4px 0;
   }
   .chev {
     color: var(--text-muted);
