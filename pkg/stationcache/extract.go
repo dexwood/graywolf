@@ -88,9 +88,17 @@ func ExtractEntry(decoded *aprs.DecodedAPRSPacket, source, dir string, ch uint32
 	}
 
 	// Normal station packet — position may come from Position field
-	// (includes Mic-E, which the parser copies to pkt.Position).
+	// (includes Mic-E, which the parser copies to pkt.Position). Mic-E
+	// stores its trailing free-form text in pkt.MicE.Status rather than
+	// pkt.Comment, so fall back to that when the canonical comment is
+	// empty; otherwise the operator's status / "JOY!"-style message
+	// never reaches the station cache or popup.
 	if pkt.Position != nil || pkt.Weather != nil {
-		entries = append(entries, buildStationEntry(pkt.Source, pkt.Position, pkt.Comment, via, path, hops, dir, ch, ts, pkt.Weather))
+		comment := pkt.Comment
+		if comment == "" && pkt.MicE != nil {
+			comment = pkt.MicE.Status
+		}
+		entries = append(entries, buildStationEntry(pkt.Source, pkt.Position, comment, via, path, hops, dir, ch, ts, pkt.Weather))
 		return entries
 	}
 
