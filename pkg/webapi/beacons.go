@@ -119,20 +119,31 @@ func (s *Server) updateBeacon(w http.ResponseWriter, r *http.Request) {
 	}
 	handleUpdate[dto.BeaconRequest](s, w, r, "update beacon", id,
 		func(ctx context.Context, id uint32, req dto.BeaconRequest) (configstore.Beacon, error) {
-			if err := dto.ValidateChannelRef(ctx, s.store, "channel", req.Channel); err != nil {
-				return configstore.Beacon{}, validationError(err)
-			}
-			if err := s.requireTxCapableChannel(ctx, "channel", req.Channel); err != nil {
-				return configstore.Beacon{}, validationError(err)
-			}
-			// Merge the request onto the existing row so a nil
-			// Callsign (field omitted) preserves the stored
-			// override value. Missing row → fall back to bare
-			// ToUpdate which populates the struct from the
-			// request, treating nil as "" (inherit).
+			// Load existing first so we can both merge against it
+			// (preserving nil-Callsign semantics) and short-circuit
+			// channel validation when the operator is not changing
+			// the FK. Idempotent pass-through mirrors the iGate
+			// config (see loadIGateChannelRefs comment): a beacon
+			// whose persisted channel was deleted out-of-band must
+			// not trap the operator on unrelated edits like
+			// interval. The runtime scheduler treats a missing
+			// channel as IS-only / no-op anyway, so saving over an
+			// orphaned reference is safe.
 			existing, err := s.store.GetBeacon(ctx, id)
 			if err != nil {
 				return configstore.Beacon{}, err
+			}
+			var existingChannel uint32
+			if existing != nil {
+				existingChannel = existing.Channel
+			}
+			if req.Channel != existingChannel {
+				if err := dto.ValidateChannelRef(ctx, s.store, "channel", req.Channel); err != nil {
+					return configstore.Beacon{}, validationError(err)
+				}
+				if err := s.requireTxCapableChannel(ctx, "channel", req.Channel); err != nil {
+					return configstore.Beacon{}, validationError(err)
+				}
 			}
 			var m configstore.Beacon
 			if existing != nil {

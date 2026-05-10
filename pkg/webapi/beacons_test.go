@@ -230,6 +230,86 @@ func TestBeaconUpdate_RejectsNonTxCapableChannel(t *testing.T) {
 	}
 }
 
+// TestBeaconUpdate_AllowsUnchangedOrphanedChannel covers the
+// idempotent pass-through path. A beacon whose persisted channel was
+// deleted out-of-band (operator dropped the RF channel and went
+// IS-only, schema migration, etc.) must still accept saves on
+// unrelated fields like `interval`. Without the pass-through the
+// validator 400s on every save with "channel N does not exist",
+// trapping the operator. Mirrors loadIGateChannelRefs's pattern.
+func TestBeaconUpdate_AllowsUnchangedOrphanedChannel(t *testing.T) {
+	srv, _ := newTestServer(t)
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+	ctx := context.Background()
+
+	body := `{"type":"position","channel":1,"callsign":"N0CAL","latitude":1,"longitude":2,"interval":1800,"enabled":true}`
+	req := httptest.NewRequest(http.MethodPost, "/api/beacons", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("seed create: %d %s", rec.Code, rec.Body.String())
+	}
+	var created dto.BeaconResponse
+	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := srv.store.DeleteChannel(ctx, 1); err != nil {
+		t.Fatalf("delete seed channel: %v", err)
+	}
+
+	put := `{"type":"position","channel":1,"callsign":"N0CAL","latitude":1,"longitude":2,"interval":600,"enabled":true}`
+	url := "/api/beacons/" + strconv.FormatUint(uint64(created.ID), 10)
+	req2 := httptest.NewRequest(http.MethodPut, url, strings.NewReader(put))
+	rec2 := httptest.NewRecorder()
+	mux.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("expected 200 on unchanged orphaned channel, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	var updated dto.BeaconResponse
+	if err := json.NewDecoder(rec2.Body).Decode(&updated); err != nil {
+		t.Fatal(err)
+	}
+	if updated.EverySeconds != 600 {
+		t.Errorf("expected interval 600 to persist, got %d", updated.EverySeconds)
+	}
+}
+
+// TestBeaconUpdate_StillRejectsChangedOrphanChannel guards the inverse
+// of the pass-through: when the operator actually changes the channel
+// FK to a non-existent id, validation must still 400. Otherwise the
+// pass-through would become a hole that lets fresh orphans land.
+func TestBeaconUpdate_StillRejectsChangedOrphanChannel(t *testing.T) {
+	srv, _ := newTestServer(t)
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	body := `{"type":"position","channel":1,"callsign":"N0CAL","latitude":1,"longitude":2,"interval":1800,"enabled":true}`
+	req := httptest.NewRequest(http.MethodPost, "/api/beacons", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("seed create: %d %s", rec.Code, rec.Body.String())
+	}
+	var created dto.BeaconResponse
+	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+
+	put := `{"type":"position","channel":9999,"callsign":"N0CAL","latitude":1,"longitude":2,"interval":1800,"enabled":true}`
+	url := "/api/beacons/" + strconv.FormatUint(uint64(created.ID), 10)
+	req2 := httptest.NewRequest(http.MethodPut, url, strings.NewReader(put))
+	rec2 := httptest.NewRecorder()
+	mux.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on changed orphan channel, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	if !strings.Contains(rec2.Body.String(), "does not exist") {
+		t.Errorf("expected 'does not exist' error, got %s", rec2.Body.String())
+	}
+}
+
 // TestBeaconCreate_AcceptsTxCapableChannel is the positive counterpart:
 // a beacon on the seeded TX-capable channel must still be accepted
 // after the Phase-1 gate.
