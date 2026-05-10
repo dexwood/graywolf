@@ -222,12 +222,17 @@
   });
 
   function openCreate() {
-    if (channels.length === 0) {
-      toasts.error('Create a channel first on the Channels page');
-      return;
-    }
     editing = null;
-    form.channel = String(channels[0].id);
+    // Default to the first TX-capable channel for an RF beacon. When
+    // the operator has no TX-capable channels (rx-only iGate, pure
+    // IS-only station), default to '0' (None) — that puts the form
+    // straight into IS-only mode, where the $effect above forces
+    // send_to_aprs_is=true so Save is unblocked. Without this, the
+    // form would default to a channel the listbox marks disabled and
+    // the txBlock callout would block Save until the operator
+    // discovered they had to manually pick None.
+    const firstTxCh = channels.find((c) => c.backing?.tx?.capable);
+    form.channel = firstTxCh ? String(firstTxCh.id) : '0';
     form.callsign = '';
     form.callsign_override = false;
     callsignError = '';
